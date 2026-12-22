@@ -14,7 +14,7 @@ Not run on hardware yet: the guard and the installer have only been run with stu
 - `stage.sh` refuses a recovery package that lacks the plugin at `GUARD_PLUGIN`. A rollback boot with nothing to compare the plugin with is `failed-after-rollback`, no longer a pass.
 - The screen capture is written into your own capture folder: `screencapture` runs as you and could not write into the root-only folder the other files are collected in, so `screen.png` was lost without a message.
 - A recovery package must sit under `GUARD_RECOVERY_ROOT` (default `/Library/Application Support/gpu-guard/recovery`, the folder the README already names), and its check has a time limit and fails closed. `pending.json` is yours, so before it could name any root-owned folder with an `install.sh`.
-- The guard refuses to run when the boot time cannot be read (before, an empty boot time made any `ok` text a confirmation). It writes its log only in a root-owned folder that a user cannot rename, and not into a `gpu-guard.log` that is a link or has a second name. `install.sh` removes such names from the log folder.
+- The guard refuses to run when the boot time cannot be read (before, an empty boot time made any `ok` text a confirmation). It writes its log only in a root-owned folder that a user cannot rename, and not into a `gpu-guard.log` that is a link or has a second name. `install.sh` removes such names from the log folder. A trailing slash on the log folder name does not skip the check on the folder that holds it.
 - The README clone step says `cd WTLGpuGuard`.
 
 ## 0.1.1
