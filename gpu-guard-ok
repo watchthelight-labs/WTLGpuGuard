@@ -3,7 +3,8 @@
 # The user's "Good" for the GPU guard: run it (as the user, no sudo) when the screen works after a staged driver boot.
 # The Good button in the guard's dialog does the same. Whoever runs it on someone else's behalf (a second machine over
 # ssh, a script, an agent) runs it only on that person's word, never on its own evidence.
-CONF=${GPU_GUARD_CONF:-/usr/local/etc/gpu-guard.conf}
+CONF=${GPU_GUARD_CONF:-}
+[ -n "$CONF" ] || { CONF=/Library/Application\ Support/gpu-guard/gpu-guard.conf; [ -f "$CONF" ] || CONF=/usr/local/etc/gpu-guard.conf; }
 [ -f "$CONF" ] && . "$CONF"
 S=${GPU_GUARD_STATE:-${GUARD_STATE_DIR:-$HOME/.cache/gpu-guard}}; P=$S/pending.json
 [ -f "$P" ] || { echo "no pending GPU attempt"; exit 1; }

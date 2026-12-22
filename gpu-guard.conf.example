@@ -1,6 +1,7 @@
 # <wtl> project: gpu-guard | file: gpu-guard.conf.example | author: watchthelight </wtl>
 # gpu-guard settings, read as a shell file by guard.sh (as root), stage.sh and gpu-guard-ok.
-# Installed as /usr/local/etc/gpu-guard.conf (root:wheel 644). Keep it owned by root: the guard sources it as root.
+# Installed as /Library/Application Support/gpu-guard/gpu-guard.conf (root:wheel 644). Keep it owned by root: the guard
+# sources it as root, and ignores it when it, or a folder above it, is not owned by root or can be written by others.
 # Only GUARD_USER is required; everything else shows its default.
 
 # The account that logs in after a staged boot and confirms it. install.sh fills this in.
