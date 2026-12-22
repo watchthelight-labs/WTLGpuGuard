@@ -13,6 +13,9 @@ GUARD_USER=
 # The guard's log. The LaunchDaemon's stdout file stays in /Users/Shared/gpu-guard whatever this says.
 #GUARD_LOG_DIR=/Users/Shared/gpu-guard
 
+# The one folder a recovery package must be under (stage.sh and the rollback both check it). Root-owned, no links.
+#GUARD_RECOVERY_ROOT="/Library/Application Support/gpu-guard/recovery"
+
 # Optional: a git checkout that must be clean when you stage (its HEAD goes into pending.json).
 #GUARD_REPO=
 

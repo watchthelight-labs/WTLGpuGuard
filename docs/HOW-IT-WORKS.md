@@ -4,7 +4,7 @@ Three scripts share one JSON file, `pending.json` in the state folder.
 
 ## stage.sh
 
-Runs as the user, before the restart. It refuses if the LaunchDaemon isn't installed or, with `GUARD_REPO` set, if that repo has uncommitted changes. Then it deletes any old `ok`, `ok-user` and `rollback-now` files and writes:
+Runs as the user, before the restart. It refuses if the LaunchDaemon isn't installed, if the label has characters other than letters, digits, `.`, `_`, `-`, if the recovery package has no `install.sh` or no plugin at `GUARD_PLUGIN`, if the package, anything inside it, or a folder above it is a link, is not owned by root or can be written by others, or, with `GUARD_REPO` set, if that repo has uncommitted changes. Then it deletes any old `ok`, `ok-user`, `rollback-now` and `pending.json` files and writes:
 
 ```json
 {
@@ -24,12 +24,12 @@ Runs as the user, before the restart. It refuses if the LaunchDaemon isn't insta
 
 ## guard.sh
 
-Runs as root at every boot (`RunAtLoad`), and once when `install.sh` loads it. With no `pending.json` it exits. Otherwise it reads the attempt and decides by `result`:
+Runs as root at every boot (`RunAtLoad`), and once when `install.sh` loads it, from `/Library/Application Support/gpu-guard/`. It sources its config only if root owns it and every folder above it. With no `pending.json` it exits, having touched nothing. Otherwise it checks that the state folder and `pending.json` are plain, the user's and not writable by others, that the attempt id is safe to use in a path, and reads the attempt. It decides by `result`:
 
 | State | What the guard does |
 |---|---|
 | `result` is `pass`, `stuck`, `pass-after-rollback` or `failed-after-rollback` | nothing, the attempt is finished |
-| `result` is `rolled-back` | this is the rollback boot: wait for login, compare the plugin's sha256 with `recovery_expected`, check the driver kext is loaded. Record `pass-after-rollback` or `failed-after-rollback`. Never restarts |
+| `result` is `rolled-back` | this is the rollback boot: wait for login, compare the plugin's sha256 with `recovery_expected`, check the driver kext is loaded. Record `pass-after-rollback` or `failed-after-rollback`. An empty `recovery_expected` (the package had no plugin to compare with) is `failed-after-rollback`, never a pass. Never restarts |
 | no `started_boot`, and `staged_boot` is this boot | staged in this very boot (the daemon ran at install or at load): wait for the restart |
 | `started_boot` is an earlier boot and no result | that boot never got a decision (a panic you power-cycled, or a restart inside the window). The staged driver is not trusted: wait for login and roll back, or record `stuck` if it already restarted once |
 | otherwise | the boot under test, below |
@@ -40,7 +40,7 @@ For the boot under test:
 2. Wait until `GUARD_USER` owns the console and WindowServer runs, then 10 more seconds. There is no cap on this wait, on purpose: the window must start when you can actually see the screen.
 3. Capture into `<attempt>-login/`.
 4. If the driver kext (`GUARD_KEXT`) isn't loaded, roll back at once.
-5. Show the dialog in your session (`launchctl asuser` + `osascript`, `giving up after` the window). Good writes `ok` with the boot time; Roll back now writes `rollback-now`.
+5. Show the dialog in your session (`launchctl asuser` + `osascript`, `giving up after` the window). The text reaches `osascript` as arguments, so a quote in the label cannot change the script. The guard reads the answer and writes `ok` with the boot time for Good, or `rollback-now` for Roll back now.
 6. Poll every 2 s until the deadline for `ok` or `ok-user` holding this boot's time, or `rollback-now`.
 7. Confirmed: `result: pass`, close the dialog. Not confirmed: roll back, unless the attempt already restarted once (`stuck`).
 
@@ -49,12 +49,12 @@ The confirmation files carry the boot time so that a stale `ok` left from an ear
 ### Rollback
 
 1. Capture into `<attempt>-rollback/`.
-2. No `install.sh` in the recovery folder: `stuck`, no restart.
+2. No `install.sh` in the recovery folder, or a package (or a folder above it) that root does not own or others can write: `stuck`, no restart.
 3. Record `recovery_expected`, the sha256 of the recovery package's own copy of the plugin. The rollback boot checks against it, so an install that silently failed isn't taken for a recovered driver.
-4. Run `bash ./install.sh` in the recovery folder, output to `install.log`. Record `recovery_install` as `ok` or `failed`. A failed install still restarts: the driver installer may have its own fallback, and the rollback boot reports what it finds.
+4. Run `bash ./install.sh` in the recovery folder (600 s limit), output to `install.log`. Record `recovery_install` as `ok` or `failed`. A failed install still restarts: the driver installer may have its own fallback, and the rollback boot reports what it finds.
 5. `result: rolled-back`, `auto_reboots + 1`, `shutdown -r now`.
 
-In a dry run (`GPU_GUARD_DRY=1`) step 4 and the restart are skipped and the result is written anyway, to a temporary copy of `pending.json` unless you named one with `GPU_GUARD_PENDING`. A dry run that wrote `started_boot` into the real file would make the next real boot look like an earlier unfinished one.
+In a dry run (`GPU_GUARD_DRY=1`) step 4 and the restart are skipped and the result is written anyway, to a temporary copy of `pending.json` unless you named one with `GPU_GUARD_PENDING`. A dry run that wrote `started_boot` into the real file would make the next real boot look like an earlier unfinished one. The dialog's answer, the captures and the removal of old confirmations also stay out of the real state folder, so a dry run during a real window does not erase your Good.
 
 ## gpu-guard-ok
 
