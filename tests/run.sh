@@ -500,6 +500,13 @@ new_env; stage_pending oc-5; export STUB_SESSION=$ID1
 check "gpu-guard-ok writes the boot time and the boot id" has "$S/ok-user" "^good 1000 .* $ID1\$"
 unset STUB_SESSION STUB_OKU
 
+echo "== kernel panics are in the list of crash reports (macOS 26 names them Kernel-*.panic)"
+new_env; mkdir -p "$T/home/Library/Logs/DiagnosticReports"; : > "$T/home/Library/Logs/DiagnosticReports/Kernel-2026-12-20-101010.panic"; : > "$T/home/Library/Logs/DiagnosticReports/app-2026-12-20.ips"
+stage_pending cr-1; export STUB_DIALOG=$GOOD STUB_STATE=$S
+PATH="$T/bin:$PATH" run_guard      # the guard asks dscl for the home folder before it sets its own PATH
+check "crashes.txt lists the panic" has "$S/cr-1-login/crashes.txt" "Kernel-2026-12-20-101010.panic"
+check "crashes.txt still lists the .ips" has "$S/cr-1-login/crashes.txt" "app-2026-12-20.ips"
+
 echo "== the log folder must not let a user rename it, and the log has one name"
 pk() { # MODE TRUST_UID [link]: accept or refuse for a folder x inside a parent with this mode
   local d

@@ -266,7 +266,7 @@ capture() {
       dmesg) dmesg 2>/dev/null | grep -iE "$DMESG_GREP" | tail -400 > "$d/dmesg-driver.txt" ;;
       ioreg) ioreg -r -c "$IOREG_CLASS" -l -w0 2>/dev/null | grep -E "\"($IOREG_KEYS)\"" | cut -c1-4000 > "$d/ioreg-fb.txt" ;;
       windowserver) pgrep -x WindowServer >/dev/null && echo "WindowServer running (pid $(pgrep -x WindowServer | head -1))" > "$d/windowserver.txt" || echo "WindowServer NOT running" > "$d/windowserver.txt" ;;
-      crashes) find /Library/Logs/DiagnosticReports "$USER_HOME/Library/Logs/DiagnosticReports" -name '*.ips' -newermt "@$BOOT" 2>/dev/null > "$d/crashes.txt" ;;
+      crashes) find /Library/Logs/DiagnosticReports "$USER_HOME/Library/Logs/DiagnosticReports" \( -name '*.ips' -o -name '*.panic' \) -newermt "@$BOOT" 2>/dev/null > "$d/crashes.txt" ;;
       # a screen capture through the compositor: on one test boot it was fine while the panel was frozen, so a good
       # capture here with no confirmation points at the flip path, a bad one at the driver as a whole
       # (it runs as the user, so it writes into the user's own folder: $d is a folder only root can reach)
