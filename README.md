@@ -12,7 +12,9 @@ I wrote it while testing builds of a fork of NullMoth's NVIDIA Metal driver on a
 2. Stage the boot, naming a recovery package (a folder with an `install.sh` that puts the last good driver back):
 
    ```
-   ./stage.sh test-07 "driver 2.3.6 rc1" ~/pkgs/driver-2.3.5
+   sudo mkdir -p "/Library/Application Support/gpu-guard/recovery"
+   sudo cp -R ~/pkgs/driver-2.3.5 "/Library/Application Support/gpu-guard/recovery/"
+   ./stage.sh test-07 "driver 2.3.6 rc1" "/Library/Application Support/gpu-guard/recovery/driver-2.3.5"
    ```
 
    `test-07` is any label you like; it names the capture folders. An optional fourth argument sets the window in seconds.
@@ -29,7 +31,7 @@ Needs admin rights (the guard is a root LaunchDaemon) and `/usr/bin/python3`, wh
 
 ```
 git clone https://github.com/watchthelight-labs/WTLGpuGuard
-cd gpu-guard
+cd WTLGpuGuard
 sudo ./install.sh
 ```
 
@@ -37,12 +39,14 @@ Run it from the account that will confirm the boots. It installs:
 
 | Path | What |
 |---|---|
-| `/usr/local/bin/gpu-guard` | the guard (`guard.sh`) |
-| `/usr/local/bin/gpu-guard-ok` | the confirmation command |
+| `/Library/Application Support/gpu-guard/guard.sh` | the guard |
+| `/usr/local/bin/gpu-guard-ok` | the confirmation command (run by you, not by root) |
 | `/Library/LaunchDaemons/org.watchthelight.gpu-guard.plist` | runs the guard at every boot, as root |
-| `/usr/local/etc/gpu-guard.conf` | settings, written from `gpu-guard.conf.example` with `GUARD_USER` set to you (only if it doesn't exist) |
+| `/Library/Application Support/gpu-guard/gpu-guard.conf` | settings, written from `gpu-guard.conf.example` with `GUARD_USER` set to you (only if it doesn't exist) |
 
-The daemon also runs once right after install. With nothing staged it logs `no pending attempt` and exits. `stage.sh` stays in the clone; run it from there.
+The daemon also runs once right after install. With nothing staged it logs `no pending attempt` and exits. `stage.sh` and `lib.sh` stay in the clone; run `stage.sh` from there.
+
+Upgrading from 0.1.x: finish or clear a pending attempt first (a recovery folder in your home is refused after the upgrade, and the attempt ends as `stuck`). Then run `sudo ./install.sh` again. It moves the old config over when root owns it and its folders (it does not when `/usr/local/etc` belongs to you, as with Homebrew on an Intel Mac; it then writes a fresh one and tells you), deletes `/usr/local/bin/gpu-guard` and the old config, and reloads the daemon with the new path.
 
 The guard also asks the driver itself whether the display came up: after login it reads an IORegistry property of
 the driver's service (`HOLD_SERVICE`/`HOLD_PROP`/`HOLD_ARMED` in the config, NullMoth's NVRM `nvrm-boot-hold` =
@@ -53,29 +57,33 @@ No password is stored anywhere. `install.sh` is run with `sudo` by you; `stage.s
 
 ## Configuration
 
-`/usr/local/etc/gpu-guard.conf` is a shell file that all three scripts read. Only `GUARD_USER` is required. The rest have defaults that fit NullMoth's NVIDIA driver and forks of it:
+`/Library/Application Support/gpu-guard/gpu-guard.conf` is a shell file that all three scripts read. Only `GUARD_USER` is required. The rest have defaults that fit NullMoth's NVIDIA driver and forks of it:
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `GUARD_USER` | (set by install.sh) | the account that logs in and confirms |
 | `GUARD_STATE_DIR` | `~/.cache/gpu-guard` | `pending.json`, the ok files and the captures |
-| `GUARD_LOG_DIR` | `/Users/Shared/gpu-guard` | `gpu-guard.log` |
+| `GUARD_LOG_DIR` | `/Users/Shared/gpu-guard` | `gpu-guard.log`. The folder must belong to root and sit in a folder that only root can change or that has the sticky bit (like `/Users/Shared`); the guard writes no log into any other |
+| `GUARD_RECOVERY_ROOT` | `/Library/Application Support/gpu-guard/recovery` | the folder every recovery package must be under |
 | `GUARD_REPO` | none | a git checkout that must be clean when you stage; its HEAD is recorded |
 | `GUARD_PLUGIN` | `Library/GPUBundles/NVMTLDriver.bundle/Contents/MacOS/NVMTLDriver` | the user-space driver, relative to `/` and to the recovery package root |
 | `GUARD_KEXT` | `nullmoth.NVRMFB` | `kextstat` pattern that means the driver loaded |
 | `GUARD_BINARIES` | the plugin plus the NVRM, NVRMFB and NVAccel kexts | files whose sha256 goes into each capture |
+| `GUARD_CMD_TIMEOUT`, `GUARD_CAPTURE_BUDGET`, `GUARD_INSTALL_TIMEOUT` | 20, 90, 600 | seconds per diagnostic command, per capture, for the recovery install |
 | `GUARD_KEXT_GREP`, `GUARD_SYSCTL_GREP`, `GUARD_DMESG_GREP`, `GUARD_IOREG_CLASS`, `GUARD_IOREG_KEYS` | NVIDIA driver names | filters for the captures |
 
 For another driver, change `GUARD_PLUGIN`, `GUARD_KEXT` and the capture filters. The recovery package has to lay out the plugin at the same relative path, because the rollback boot compares its sha256 with the one installed.
 
-Environment variables for testing: `GPU_GUARD_CONF` (another config file), `GPU_GUARD_STATE` (another state folder), `GPU_GUARD_PENDING` (another pending file), `GPU_GUARD_DRY=1` (dry run).
+Environment variables for testing: `GPU_GUARD_CONF` (another config file, still checked for ownership), `GPU_GUARD_STATE` (another state folder), `GPU_GUARD_PENDING` (another pending file), `GPU_GUARD_DRY=1` (dry run).
+
+`bash tests/run.sh` runs the host tests (Linux or macOS): stub commands in a temporary `PATH` folder and a fake root folder (`GUARD_ROOT`, `GUARD_TRUST_UID`; these two exist for the tests only).
 
 ## Confirming
 
 Two ways, both only count for the current boot:
 
 - the **Good** button in the dialog (it gives up when the window closes, so a click after that does nothing);
-- `gpu-guard-ok`, run as your user. It writes `ok-user` with the boot time and prints the result a few seconds later.
+- `gpu-guard-ok`, run as your user. It writes `ok-user` with the boot time and the boot id and prints the result a few seconds later.
 
 If you test with someone or something else at the keyboard, such as a second machine over ssh or a coding agent, they run `gpu-guard-ok` only when you tell them the screen works. They should never run it because a log or a screenshot looks fine. That's the whole point of the guard.
 
@@ -92,10 +100,11 @@ Each attempt gets `<label>-login/` (right after login) and, on a rollback, `<lab
 | `ioreg-fb.txt` | the framebuffer's trace and flip properties |
 | `windowserver.txt` | whether WindowServer is running |
 | `crashes.txt` | crash reports newer than this boot |
-| `screen.png` | a screen capture through the compositor (compare it with what you saw) |
+| `screen.png` | a screen capture through the compositor (compare it with what you saw). `screencapture` runs as you, so it writes straight into your capture folder |
 | `install.log` | the recovery package's install output (rollback only) |
+| `skipped.txt` | what the capture left out because its time budget ran out (only if it did) |
 
-`pending.json` keeps the whole history of the attempt: `result`, `reason`, `started_boot`, `auto_reboots`, `recovery_expected`, `recovery_install`. It's plain JSON, so a login script can show it to you. The log is `/Users/Shared/gpu-guard/gpu-guard.log`.
+`pending.json` keeps the whole history of the attempt: `result`, `reason`, `started_boot`, `started_session`, `auto_reboots`, `recovery_expected`, `recovery_install`. It's plain JSON, so a login script can show it to you. The log is `/Users/Shared/gpu-guard/gpu-guard.log`.
 
 ## Dry run
 
@@ -103,24 +112,27 @@ Before trusting it, run it once without the install and the restart, with a shor
 
 ```
 cp ~/.cache/gpu-guard/pending.json /tmp/p.json      # after a stage.sh; set "timeout" to 20 in it
-GPU_GUARD_DRY=1 GPU_GUARD_PENDING=/tmp/p.json sudo -E /usr/local/bin/gpu-guard
+GPU_GUARD_DRY=1 GPU_GUARD_PENDING=/tmp/p.json sudo -E "/Library/Application Support/gpu-guard/guard.sh"
 ```
 
-It shows the dialog. If you let it time out, it writes `rolled-back` into `/tmp/p.json` without installing or restarting. A dry run without `GPU_GUARD_PENDING` works on a temporary copy, so the real attempt stays unjudged.
+It shows the dialog. If you let it time out, it writes `rolled-back` into `/tmp/p.json` without installing or restarting. A dry run changes nothing real: without `GPU_GUARD_PENDING` it works on a temporary copy of `pending.json`, and the dialog's answer and the captures go to a temporary folder, so a Good you gave for the real attempt stays.
 
 ## Uninstall
 
 ```
 sudo launchctl bootout system/org.watchthelight.gpu-guard
-sudo rm /Library/LaunchDaemons/org.watchthelight.gpu-guard.plist /usr/local/bin/gpu-guard /usr/local/bin/gpu-guard-ok
-sudo rm /usr/local/etc/gpu-guard.conf
+sudo rm /Library/LaunchDaemons/org.watchthelight.gpu-guard.plist /usr/local/bin/gpu-guard-ok
+sudo rm -r "/Library/Application Support/gpu-guard"      # the guard, its config and the recovery packages you copied there
+sudo rm -f /usr/local/bin/gpu-guard /usr/local/etc/gpu-guard.conf     # only left over from 0.1.x
 rm -rf ~/.cache/gpu-guard /Users/Shared/gpu-guard      # captures and log, if you don't want them
 ```
 
 ## Safety notes
 
-- **The recovery package runs as root.** The guard runs `bash ./install.sh` from the folder recorded in `pending.json`, and that file lives in your user's state folder. Anyone who can write as your user can make the guard run a script as root on the next boot. Use it on a machine where your account is an admin anyway, and keep recovery packages somewhere only you write to.
-- The config file is sourced by the root daemon. Keep it `root:wheel 644`, as `install.sh` leaves it.
+- **The recovery package runs as root.** The guard runs `bash ./install.sh` from the folder recorded in `pending.json`, and that file lives in your user's state folder, so a process of yours could write any path there. The guard therefore runs the package only when everything in it (every file and folder, with no symbolic links) and every folder above it is owned by root and not writable by group or others, and `stage.sh` refuses a package that fails this. The package must also sit under `GUARD_RECOVERY_ROOT` (`/Library/Application Support/gpu-guard/recovery` unless the config says otherwise), because `pending.json` is yours and could otherwise name any root-owned `install.sh` on the Mac. The check itself runs under the time limit too; a check that fails or is cut off counts as not trusted. Copy it with `sudo cp -R` (see the flow above), and not with `cp -p`, which keeps your user as the owner of the files inside. Otherwise the rollback is refused and recorded as `stuck`.
+- The config file is sourced by the root daemon. The guard ignores it unless it, and the folders above it, are owned by root and not writable by others (`/Library/Application Support/gpu-guard/` is; `/usr/local/etc` is not on an Intel Mac with Homebrew, which is why 0.1.x files moved).
+- Root writes into your state folder only by creating a new file and renaming it into place, so a symbolic link left there is replaced and never followed, and it refuses a state folder or `pending.json` that is a link, belongs to someone else or is writable by others. Root never writes, copies or changes the owner of anything by name inside your folder: it writes each capture in a folder only root can reach and hands it over at the end with a copy that runs as you, into a folder that you made for it. A folder or link you swap in meanwhile only gets files that you could write yourself. It reads `ok` and `ok-user` only when they are plain files with one name, owned by you or root, and takes at most 200 bytes. The attempt label may have only letters, digits, `.`, `_` and `-`. The log folder `/Users/Shared/gpu-guard` must be owned by root (`install.sh` makes it so), and the guard writes no log if a user could rename that folder, or if `gpu-guard.log` is a link or has a second name; `install.sh` removes such names. The guard refuses to run when it cannot read the boot time.
+- Every command the guard runs to look at the driver (`kextstat`, `ioreg`, `dmesg`, `sysctl`, `shasum`, `find`, `screencapture`, and the recovery `install.sh`) has a time limit (`GUARD_CMD_TIMEOUT`, 20 s; the recovery install `GUARD_INSTALL_TIMEOUT`, 600 s), and a capture stops after `GUARD_CAPTURE_BUDGET` seconds (90) and lists what it skipped in `skipped.txt`. A wedged driver can slow the rollback, not stop it.
 - Test the recovery package by hand before relying on it. If its `install.sh` fails, the guard still restarts, and the rollback boot then reports `failed-after-rollback`.
 - The guard waits for your login without a time limit. A boot that never reaches the login window (a panic or a hang before WindowServer) isn't caught on that boot. On the next boot after you power-cycle, the guard sees the unfinished attempt and rolls back after you log in.
 - It only restarts once per attempt, so it can't loop.

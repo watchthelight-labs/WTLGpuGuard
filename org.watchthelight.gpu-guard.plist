@@ -6,7 +6,8 @@
 	<string>org.watchthelight.gpu-guard</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/local/bin/gpu-guard</string>
+		<string>/bin/bash</string>
+		<string>/Library/Application Support/gpu-guard/guard.sh</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
