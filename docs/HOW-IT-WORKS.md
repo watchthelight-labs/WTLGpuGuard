@@ -16,11 +16,12 @@ Runs as the user, before the restart. It refuses if the LaunchDaemon isn't insta
  "repo_head": "",
  "staged_plugin": "1a2b3c4d5e6f",
  "staged_boot": 1792390000,
+ "staged_session": "6F1C0E52-4B7A-4D0E-9A35-2C81D7B0E4F6",
  "staged_at": "2026-10-19 10:00:00 CEST"
 }
 ```
 
-`staged_boot` is `kern.boottime` of the boot you staged in. The guard uses it to tell that boot apart from the one being tested.
+`staged_boot` and `staged_session` are `kern.boottime` and `kern.bootsessionuuid` of the boot you staged in. The guard uses them to tell that boot apart from the one being tested. The boot time is the wall clock minus the uptime, so it moves when the clock is corrected during a boot: by a second when network time arrives, by hours on a PC whose clock Windows keeps in local time. The id is made once per boot and stays, so the id decides. When one side has none (an attempt staged by an older version), two boot times within 10 seconds count as one boot.
 
 ## guard.sh
 
@@ -36,15 +37,15 @@ Runs as root at every boot (`RunAtLoad`), and once when `install.sh` loads it, f
 
 For the boot under test:
 
-1. Write `started_boot`, remove old confirmations.
+1. Write `started_boot` and `started_session`, remove old confirmations.
 2. Wait until `GUARD_USER` owns the console and WindowServer runs, then 10 more seconds. There is no cap on this wait, on purpose: the window must start when you can actually see the screen.
 3. Capture into `<attempt>-login/`.
 4. If the driver kext (`GUARD_KEXT`) isn't loaded, roll back at once.
 5. Show the dialog in your session (`launchctl asuser` + `osascript`, `giving up after` the window). The text reaches `osascript` as arguments, so a quote in the label cannot change the script. The guard reads the answer and writes `ok` with the boot time for Good, or `rollback-now` for Roll back now.
-6. Poll every 2 s until the deadline for `ok` or `ok-user` holding this boot's time, or `rollback-now`.
+6. Poll every 2 s until the deadline for an `ok` or `ok-user` that was written in this boot, or `rollback-now`.
 7. Confirmed: `result: pass`, close the dialog. Not confirmed: roll back, unless the attempt already restarted once (`stuck`).
 
-The confirmation files carry the boot time so that a stale `ok` left from an earlier boot can never pass a new one.
+The confirmation files carry the boot time, and `ok-user` the boot id too, so that a stale one left from an earlier boot can never pass a new one.
 
 ### Rollback
 
@@ -58,7 +59,7 @@ In a dry run (`GPU_GUARD_DRY=1`) step 4 and the restart are skipped and the resu
 
 ## gpu-guard-ok
 
-Runs as the user. Writes `good <boot time> <date>` to `ok-user` (the guard owns `ok` as root, so the user's confirmation gets its own file), waits 3 s and prints the attempt's result.
+Runs as the user. Writes `good <boot time> <date> <boot id>` to `ok-user` (the guard owns `ok` as root, so the user's confirmation gets its own file), waits 3 s and prints the attempt's result.
 
 ## Why a person has to confirm
 

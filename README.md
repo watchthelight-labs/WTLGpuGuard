@@ -83,7 +83,7 @@ Environment variables for testing: `GPU_GUARD_CONF` (another config file, still 
 Two ways, both only count for the current boot:
 
 - the **Good** button in the dialog (it gives up when the window closes, so a click after that does nothing);
-- `gpu-guard-ok`, run as your user. It writes `ok-user` with the boot time and prints the result a few seconds later.
+- `gpu-guard-ok`, run as your user. It writes `ok-user` with the boot time and the boot id and prints the result a few seconds later.
 
 If you test with someone or something else at the keyboard, such as a second machine over ssh or a coding agent, they run `gpu-guard-ok` only when you tell them the screen works. They should never run it because a log or a screenshot looks fine. That's the whole point of the guard.
 
@@ -104,7 +104,7 @@ Each attempt gets `<label>-login/` (right after login) and, on a rollback, `<lab
 | `install.log` | the recovery package's install output (rollback only) |
 | `skipped.txt` | what the capture left out because its time budget ran out (only if it did) |
 
-`pending.json` keeps the whole history of the attempt: `result`, `reason`, `started_boot`, `auto_reboots`, `recovery_expected`, `recovery_install`. It's plain JSON, so a login script can show it to you. The log is `/Users/Shared/gpu-guard/gpu-guard.log`.
+`pending.json` keeps the whole history of the attempt: `result`, `reason`, `started_boot`, `started_session`, `auto_reboots`, `recovery_expected`, `recovery_install`. It's plain JSON, so a login script can show it to you. The log is `/Users/Shared/gpu-guard/gpu-guard.log`.
 
 ## Dry run
 

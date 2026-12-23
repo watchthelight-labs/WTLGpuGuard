@@ -34,14 +34,14 @@ new_env() {
   export GUARD_ROOT=$R GUARD_TRUST_UID=$UIDN GPU_GUARD_CONF=$R/conf GUARD_STATE_DIR=$S GUARD_LOG_DIR=$R/log
   export GUARD_PATH="$T/bin:/usr/bin:/bin" GUARD_PYTHON=$PYBIN TMPDIR=$T/tmp GUARD_LOGIN_SETTLE=0 GUARD_POLL=0.2 GUARD_CMD_TIMEOUT=2
   export STUB_CALLS=$CALLS STUB_T=$T STUB_USER=$U STUB_HOME=$T/home
-  unset GPU_GUARD_DRY GPU_GUARD_PENDING GPU_GUARD_STATE STUB_ROOT_ID STUB_DIALOG STUB_IOREG_SLEEP STUB_SWAP STUB_PLANT STUB_PLANTU STUB_HARDU STUB_OKU
+  unset GPU_GUARD_DRY GPU_GUARD_PENDING GPU_GUARD_STATE STUB_ROOT_ID STUB_DIALOG STUB_IOREG_SLEEP STUB_SWAP STUB_PLANT STUB_PLANTU STUB_HARDU STUB_OKU STUB_SESSION
 }
 make_stubs() {
   local b=$T/bin
   w() { cat > "$b/$1"; chmod 755 "$b/$1"; }
   w sysctl <<'X'
 #!/bin/bash
-case "$*" in *kern.boottime*) echo "{ sec = 1000, usec = 5 } Thu Jan  1 00:16:40 1970" ;; debug*) echo "debug.nvrmfb = 1" ;; esac
+case "$*" in *kern.boottime*) echo "{ sec = ${STUB_BOOT:-1000}, usec = 5 } Thu Jan  1 00:16:40 1970" ;; *bootsessionuuid*) [ -n "${STUB_SESSION:-}" ] || exit 1; echo "$STUB_SESSION" ;; debug*) echo "debug.nvrmfb = 1" ;; esac
 X
   w dscl <<'X'
 #!/bin/bash
@@ -325,7 +325,7 @@ check "swapped temporary file: the result was written" [ "$(json "$S/pending.jso
 unset STUB_SWAP
 
 echo "== dry run changes nothing"
-new_env; stage_pending dry-1 '{"timeout": 2}'; echo "good 999 now" > "$S/ok-user"; echo "dialog 999" > "$S/ok"; echo rollback > "$S/rollback-now"
+new_env; stage_pending dry-1 '{"timeout": 2}'; echo "good 900 now" > "$S/ok-user"; echo "dialog 900" > "$S/ok"; echo rollback > "$S/rollback-now"
 SUM=$(sha256 "$S/pending.json" | cut -c1-64); export STUB_STATE=$S
 GPU_GUARD_DRY=1 run_guard
 check "dry run: pending.json unchanged" [ "$(sha256 "$S/pending.json" | cut -c1-64)" = "$SUM" ]
@@ -455,6 +455,50 @@ new_env; stage_pending bt-2; printf '#!/bin/bash\necho garbage\n' > "$T/bin/sysc
 echo "good 5 now" > "$S/ok-user"
 run_guard
 check "a boot time with no digits: refused, nothing is a confirmation" [ "$RC" = 1 ] && [ -z "$(json "$S/pending.json" result)" ]
+
+echo "== the clock is corrected while the boot runs: it is still the same boot"
+ID1=11111111-2222-4333-8444-555555555555; ID2=99999999-2222-4333-8444-555555555555; GOOD="button returned:Good, gave up:false"
+new_env; stage_pending ck-1 '{"started_boot": 1001}'; export STUB_DIALOG=$GOOD STUB_STATE=$S
+run_guard
+check "boot time one second off: judged as this boot" [ "$(json "$S/pending.json" result)" = pass ]
+check "boot time one second off: no restart" nothas "$CALLS" shutdown
+new_env; stage_pending ck-2 '{"started_boot": 989, "timeout": 2}'; export STUB_STATE=$S
+run_guard
+check "boot time 11 seconds off, no id: another boot, rolled back" [ "$(json "$S/pending.json" result)" = rolled-back ]
+new_env; stage_pending ck-3 "{\"started_boot\": 8200, \"started_session\": \"$ID1\"}"; export STUB_SESSION=$ID1 STUB_DIALOG=$GOOD STUB_STATE=$S
+run_guard
+check "clock two hours off, same boot id: judged as this boot" [ "$(json "$S/pending.json" result)" = pass ]
+new_env; stage_pending ck-4 "{\"started_boot\": 1000, \"started_session\": \"$ID2\", \"timeout\": 2}"; export STUB_SESSION=$ID1 STUB_STATE=$S
+run_guard
+check "same boot time, another boot id: rolled back" [ "$(json "$S/pending.json" result)" = rolled-back ]
+new_env; stage_pending ck-5 '{"staged_boot": 1001}'; export STUB_STATE=$S
+run_guard
+check "staged in this boot, one second off: waits for the restart" has "$T/out.txt" "waiting for the reboot"
+new_env; stage_pending ck-6; export STUB_SESSION=$ID1 STUB_DIALOG=$GOOD STUB_STATE=$S
+run_guard
+check "the boot id is recorded" [ "$(json "$S/pending.json" started_session)" = "$ID1" ]
+check "the boot id stays out of the log" nothas "$T/out.txt" "$ID1"
+
+echo "== gpu-guard-ok after the clock was corrected"
+new_env; stage_pending oc-1; export STUB_STATE=$S STUB_OKU="good 1001 2026-12-23 07:00:00"
+run_guard
+check "Good with a boot time one second off: counts" [ "$(json "$S/pending.json" result)" = pass ]
+check "Good with a boot time one second off: no restart" nothas "$CALLS" shutdown
+new_env; stage_pending oc-2 '{"timeout": 2}'; export STUB_STATE=$S STUB_OKU="good 989 2026-12-23 07:00:00"
+run_guard
+check "Good of another boot: does not count" [ "$(json "$S/pending.json" result)" = rolled-back ]
+new_env; stage_pending oc-3; export STUB_SESSION=$ID1 STUB_STATE=$S STUB_OKU="good 8200 2026-12-23 07:00:00 $ID1"
+run_guard
+check "Good with the id of this boot, clock two hours off: counts" [ "$(json "$S/pending.json" result)" = pass ]
+check "Good with the id of this boot: the id stays out of the reason and the log" nothas "$T/out.txt" "$ID1"
+check "Good with the id of this boot: the reason has no id" [ "$(json "$S/pending.json" reason)" = "confirmed by the user (good 8200 2026-12-23 07:00:00)" ]
+new_env; stage_pending oc-4 '{"timeout": 2}'; export STUB_SESSION=$ID1 STUB_STATE=$S STUB_OKU="good 1000 2026-12-23 07:00:00 $ID2"
+run_guard
+check "Good with the id of another boot: does not count" [ "$(json "$S/pending.json" result)" = rolled-back ]
+new_env; stage_pending oc-5; export STUB_SESSION=$ID1
+( PATH="$T/bin:$PATH" GPU_GUARD_STATE=$S bash "$HERE/gpu-guard-ok" ) > "$T/ok.out" 2>&1
+check "gpu-guard-ok writes the boot time and the boot id" has "$S/ok-user" "^good 1000 .* $ID1\$"
+unset STUB_SESSION STUB_OKU
 
 echo "== the log folder must not let a user rename it, and the log has one name"
 pk() { # MODE TRUST_UID [link]: accept or refuse for a folder x inside a parent with this mode

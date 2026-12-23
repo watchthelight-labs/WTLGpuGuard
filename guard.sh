@@ -194,6 +194,18 @@ fi
 OK=$W/ok; RB=$W/rollback-now
 BOOT=$(sysctl -n kern.boottime | sed -E 's/^\{ sec = ([0-9]+),.*/\1/')
 case $BOOT in ''|*[!0-9]*) log "REFUSED: cannot read the boot time (sysctl kern.boottime); no decision is made without it"; exit 1 ;; esac
+# kern.boottime is the wall clock minus the uptime, so it moves whenever the clock is corrected: by a second when network
+# time arrives, by hours on a PC whose clock Windows keeps in local time. kern.bootsessionuuid is made once per boot and
+# stays. Both are recorded; the id decides when both sides have one, else the times have to agree within 10 seconds.
+SESSION=$(sysctl -n kern.bootsessionuuid 2>/dev/null)
+is_id() { case ${1:-} in *[!0-9A-Fa-f-]*) return 1 ;; ????????-????-????-????-????????????) return 0 ;; *) return 1 ;; esac; }
+is_id "$SESSION" || SESSION=""
+# same_boot TIME ID: was this recorded in the boot that runs now?
+same_boot() {
+  if [ -n "$SESSION" ] && is_id "${2:-}"; then [ "$2" = "$SESSION" ]; return; fi
+  case ${1:-} in ''|*[!0-9]*) return 1 ;; esac
+  [ "$(( $1 > BOOT ? $1 - BOOT : BOOT - $1 ))" -le 10 ]
+}
 field() { $PY -c 'import json,sys; v=json.load(open(sys.argv[1])).get(sys.argv[2], ""); print(v if not isinstance(v,bool) else int(v))' "$P" "$1"; }
 # setfield KEY JSON: the file is rewritten as a new file and renamed over the old one (same owner), so a link is replaced, not followed
 setfield() { $PY - "$P" "$1" "$2" <<'PYEOF'
@@ -218,6 +230,7 @@ case $ATTEMPT in ''|.*|*[!A-Za-z0-9._-]*) log "REFUSED: the attempt id in $P is 
 TIMEOUT=$(field timeout); case $TIMEOUT in ''|*[!0-9]*) TIMEOUT=180 ;; esac
 REBOOTS=$(field auto_reboots); case $REBOOTS in ''|*[!0-9]*) REBOOTS=0 ;; esac
 STARTED=$(field started_boot); RESULT=$(field result); STAGED_BOOT=$(field staged_boot)
+STARTED_ID=$(field started_session); STAGED_ID=$(field staged_session)
 
 # give_back: the capture is written in a folder only root can reach (CAP) and handed over at the end by a copy that runs as
 # the user, into the folder the user made for it (CAPDEST). Root never writes, copies or chowns by name in the user's folder,
@@ -302,7 +315,13 @@ dialog_check() {
   ANS=""
 }
 close_dialog() { kill "${DIALOG_PID:-0}" 2>/dev/null; pkill -P "${DIALOG_PID:-0}" 2>/dev/null; pkill -f " GPU guard $(echo "$ATTEMPT" | sed 's/\./\\./g')\$" 2>/dev/null; return 0; }
-confirmed() { ok_text "$OK" | grep -q "$BOOT" || ok_text "$OKU" | grep -q "$BOOT"; }
+# said_good FILE: it holds a Good that was given in this boot, "good|dialog BOOTTIME [DATE TIME [BOOT ID]]"
+said_good() {
+  local t when
+  t=$(ok_text "$1") || return 1
+  when=${t#* }; same_boot "${when%% *}" "${t##* }"
+}
+confirmed() { said_good "$OK" || said_good "$OKU"; }
 rollback() {
   local why=$1 want
   capture "rollback"
@@ -360,16 +379,16 @@ if [ "$RESULT" = "rolled-back" ]; then
   setfield result '"failed-after-rollback"'; log "ROLLBACK BOOT WITHOUT THE DRIVER KEXTS: left for a person"; exit 1
 fi
 # staged in this very boot (install.sh bootstraps the daemon, which runs at load): the staged driver has not booted yet
-if [ -z "$STARTED" ] && [ -n "$STAGED_BOOT" ] && [ "$STAGED_BOOT" = "$BOOT" ] && [ "$DRY" != 1 ]; then
+if [ -z "$STARTED" ] && [ -n "$STAGED_BOOT" ] && same_boot "$STAGED_BOOT" "$STAGED_ID" && [ "$DRY" != 1 ]; then
   log "attempt $ATTEMPT was staged in this boot; waiting for the reboot"; exit 0
 fi
 # a started marker from an earlier boot with no result: that boot never got a decision (a panic the user power-cycled,
 # or a restart before the window closed); the staged driver is not trusted
-if [ -n "$STARTED" ] && [ "$STARTED" != "$BOOT" ]; then
+if [ -n "$STARTED" ] && ! same_boot "$STARTED" "$STARTED_ID"; then
   if [ "$REBOOTS" -ge 1 ]; then setfield result '"stuck"'; setfield reason '"second boot without a confirmation"'; log "STUCK: no further restart"; exit 1; fi
   wait_login; rollback "earlier boot $STARTED ended without a confirmation"; exit $?
 fi
-setfield started_boot "$BOOT"; rm -f "$OK" "$RB"; [ "$DRY" = 1 ] || rm -f "$OKU"
+setfield started_session "\"$SESSION\""; setfield started_boot "$BOOT"; rm -f "$OK" "$RB"; [ "$DRY" = 1 ] || rm -f "$OKU"
 wait_login
 log "logged in; window of ${TIMEOUT}s for the user's confirmation starts now"
 capture "login"; give_back
@@ -387,7 +406,7 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
 done
 dialog_check
 if confirmed; then
-  how=$(ok_text "$OK" || ok_text "$OKU")
+  how=$(ok_text "$OK" || ok_text "$OKU"); ! is_id "${how##* }" || how=${how% *}   # the id is for the guard, not for the log
   setfield result '"pass"'; setfield reason "\"confirmed by the user ($how)\""; log "PASS $ATTEMPT: confirmed ($how)"
   close_dialog; exit 0
 fi

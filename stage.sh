@@ -43,9 +43,10 @@ import json, sys, time, subprocess
 aid, label, rec, timeout, path, repo, plugin_path = sys.argv[1:8]
 head = subprocess.run(["git", "-C", repo, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip() if repo else ""
 boot = subprocess.run(["sysctl", "-n", "kern.boottime"], capture_output=True, text=True).stdout.split("sec = ")[1].split(",")[0]
+session = subprocess.run(["sysctl", "-n", "kern.bootsessionuuid"], capture_output=True, text=True).stdout.strip()   # stays when the clock is corrected
 plugin = subprocess.run(["shasum", "-a", "256", plugin_path], capture_output=True, text=True).stdout[:12]
 json.dump({"attempt": aid, "label": label, "recovery": rec, "timeout": int(timeout), "auto_reboots": 0, "repo_head": head,
-           "staged_plugin": plugin, "staged_boot": int(boot), "staged_at": time.strftime("%Y-%m-%d %H:%M:%S %Z")}, open(path, "w"), indent=1)
+           "staged_plugin": plugin, "staged_boot": int(boot), "staged_session": session, "staged_at": time.strftime("%Y-%m-%d %H:%M:%S %Z")}, open(path, "w"), indent=1)
 print(f"pending {aid} ({label}) recorded in {path}: recovery {rec}, window {timeout}s, installed plugin {plugin}")
 PY
 echo "staged $ID: restart the Mac; after the boot confirm within ${TIMEOUT}s of login (Good in the dialog, or gpu-guard-ok)"

@@ -15,6 +15,7 @@ Not run on hardware yet: the guard and the installer have only been run with stu
 - The screen capture is written into your own capture folder: `screencapture` runs as you and could not write into the root-only folder the other files are collected in, so `screen.png` was lost without a message.
 - A recovery package must sit under `GUARD_RECOVERY_ROOT` (default `/Library/Application Support/gpu-guard/recovery`, the folder the README already names), and its check has a time limit and fails closed. `pending.json` is yours, so before it could name any root-owned folder with an `install.sh`.
 - The guard refuses to run when the boot time cannot be read (before, an empty boot time made any `ok` text a confirmation). It writes its log only in a root-owned folder that a user cannot rename, and not into a `gpu-guard.log` that is a link or has a second name. `install.sh` removes such names from the log folder. A trailing slash on the log folder name does not skip the check on the folder that holds it.
+- The guard tells one boot from another by `kern.bootsessionuuid`, which is made once per boot, and `gpu-guard-ok` writes that id too. Both used `kern.boottime` alone, and that value moves when the clock is corrected. A Good given with `gpu-guard-ok` after such a correction did not count, so a working driver was rolled back, and a second run of the guard in the same boot took it for an earlier one. Without an id on both sides the boot times have to agree within 10 seconds.
 - The README clone step says `cd WTLGpuGuard`.
 
 ## 0.1.1

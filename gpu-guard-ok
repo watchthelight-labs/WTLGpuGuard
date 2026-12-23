@@ -9,7 +9,8 @@ CONF=${GPU_GUARD_CONF:-}
 S=${GPU_GUARD_STATE:-${GUARD_STATE_DIR:-$HOME/.cache/gpu-guard}}; P=$S/pending.json
 [ -f "$P" ] || { echo "no pending GPU attempt"; exit 1; }
 BOOT=$(sysctl -n kern.boottime | sed -E 's/^\{ sec = ([0-9]+),.*/\1/')
-echo "good $BOOT $(date '+%F %T')" > "$S/ok-user"   # the guard owns $S/ok (root); this file is the user's
+SESSION=$(sysctl -n kern.bootsessionuuid 2>/dev/null)   # the boot time moves when the clock is corrected, this id does not
+echo "good $BOOT $(date '+%F %T')${SESSION:+ $SESSION}" > "$S/ok-user"   # the guard owns $S/ok (root); this file is the user's
 sleep 3
 /usr/bin/python3 - "$P" <<'PY'
 import json, sys
